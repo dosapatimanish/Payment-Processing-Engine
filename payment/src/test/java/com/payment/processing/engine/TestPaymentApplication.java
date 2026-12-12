@@ -1,4 +1,4 @@
-package com.payment.processing.engine.payment;
+package com.payment.processing.engine;
 
 import org.springframework.boot.SpringApplication;
 

@@ -32,6 +32,9 @@ class PaymentServiceTest {
     @Mock
     PaymentRepository repository;
 
+    @Mock
+    PaymentProcessor processor;
+
     @InjectMocks
     PaymentService service;
 
@@ -46,6 +49,7 @@ class PaymentServiceTest {
     void createsInitiatedPayment() {
         when(repository.findByIdempotencyKey("key")).thenReturn(Optional.empty());
         when(repository.saveAndFlush(any(Payment.class))).thenAnswer(call -> call.getArgument(0));
+        when(processor.process(any(Payment.class))).thenAnswer(call -> call.getArgument(0));
 
         var response = service.create(request, "key");
 

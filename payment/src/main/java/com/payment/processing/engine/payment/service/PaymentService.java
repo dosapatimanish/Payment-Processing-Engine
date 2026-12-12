@@ -20,8 +20,11 @@ public class PaymentService {
 
     private final PaymentRepository repository;
 
-    public PaymentService(PaymentRepository repository) {
+    private final PaymentProcessor processor;
+
+    public PaymentService(PaymentRepository repository, PaymentProcessor processor) {
         this.repository = repository;
+        this.processor = processor;
     }
 
     // Not @Transactional: a failed insert must roll back before the existing row is read.
@@ -35,14 +38,17 @@ public class PaymentService {
         }
         Payment payment = new Payment(request.payer(), request.payee(), request.amount(), request.currency(),
                 idempotencyKey);
+        Payment saved;
         try {
-            return PaymentResponse.from(repository.saveAndFlush(payment));
+            saved = repository.saveAndFlush(payment);
         } catch (DataIntegrityViolationException e) {
             // A concurrent request with the same key may have inserted first.
             return repository.findByIdempotencyKey(idempotencyKey)
                     .map(winner -> replay(winner, request))
                     .orElseThrow(() -> e);
         }
+        // Only the request that inserted the row processes it.
+        return PaymentResponse.from(processor.process(saved));
     }
 
     private PaymentResponse replay(Payment payment, CreatePaymentRequest request) {

@@ -43,6 +43,9 @@ public class Payment {
     @Column(name = "idempotency_key", nullable = false, updatable = false, unique = true)
     private String idempotencyKey;
 
+    @Column(name = "failure_reason")
+    private String failureReason;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -62,6 +65,27 @@ public class Payment {
         this.currency = currency;
         this.idempotencyKey = idempotencyKey;
         this.status = PaymentStatus.INITIATED;
+    }
+
+    public void complete() {
+        leaveInitiated(PaymentStatus.COMPLETED);
+    }
+
+    public void fail(String reason) {
+        leaveInitiated(PaymentStatus.FAILED);
+        failureReason = reason;
+    }
+
+    // COMPLETED and FAILED are final.
+    private void leaveInitiated(PaymentStatus next) {
+        if (status != PaymentStatus.INITIATED) {
+            throw new IllegalStateException("Payment " + id + " cannot go from " + status + " to " + next);
+        }
+        status = next;
+    }
+
+    public String getFailureReason() {
+        return failureReason;
     }
 
     public UUID getId() {

@@ -24,7 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
 
-import com.payment.processing.engine.payment.TestcontainersConfiguration;
+import com.payment.processing.engine.TestcontainersConfiguration;
 import com.payment.processing.engine.payment.repository.PaymentRepository;
 
 @Import(TestcontainersConfiguration.class)
@@ -55,7 +55,7 @@ class PaymentApiIntegrationTest {
     void createsThenReturnsPayment() throws Exception {
         String location = create("key-1", VALID)
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.status").value("INITIATED"))
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.createdAt").isNotEmpty())
                 .andReturn().getResponse().getHeader("Location");
 
