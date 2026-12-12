@@ -1,0 +1,15 @@
+services:
+  db:
+    image: postgres:18
+    container_name: payment-db
+    environment:
+      POSTGRES_USER: payment_user
+      POSTGRES_PASSWORD: payment_pass
+      POSTGRES_DB: payment_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - payment-db-data:/var/lib/postgresql
+
+volumes:
+  payment-db-data:
