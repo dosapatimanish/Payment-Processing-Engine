@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Payment Engine</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<header><a th:href="@{/}">Payment Engine</a><nav><a th:href="@{/}">Payments</a><a href="http://localhost:8081/">Accounts</a></nav></header>
+<main class="home">
+    <section class="card">
+        <h1>New payment</h1>
+        <p class="error alert" th:if="${error}" th:text="${error}"></p>
+        <form th:action="@{/ui/payments}" th:object="${payment}" method="post">
+            <input type="hidden" name="idempotencyKey" th:value="${idempotencyKey}">
+            <label>Payer <input th:field="*{payer}"></label>
+            <div class="error" th:errors="*{payer}"></div>
+            <label>Payee <input th:field="*{payee}"></label>
+            <div class="error" th:errors="*{payee}"></div>
+            <div class="row">
+                <div>
+                    <label>Amount <input th:field="*{amount}" type="number" step="0.01" placeholder="0.00"></label>
+                    <div class="error" th:errors="*{amount}"></div>
+                </div>
+                <div>
+                    <label>Currency <input th:field="*{currency}"></label>
+                    <div class="error" th:errors="*{currency}"></div>
+                </div>
+            </div>
+            <button type="submit">Pay</button>
+        </form>
+        <p class="hint">Demo accounts: alice, bob, carol. <a href="http://localhost:8081/">Add or view accounts</a>.</p>
+    </section>
+
+    <section class="card">
+        <h2>Recent payments</h2>
+        <p class="hint" th:if="${recent.isEmpty()}">No payments yet.</p>
+        <div class="scroll" th:unless="${recent.isEmpty()}">
+            <table>
+                <tr><th>Transaction ID</th><th>From</th><th>To</th><th>Amount</th><th>Status</th><th>Reason</th></tr>
+                <tr th:each="p : ${recent}">
+                    <td><a th:href="@{/ui/payments/{id}(id=${p.id})}" th:text="${p.transactionId.startsWith('TXN-LEGACY') ? 'legacy' : p.transactionId}"></a></td>
+                    <td th:text="${p.payer}"></td>
+                    <td th:text="${p.payee}"></td>
+                    <td class="amount" th:text="|${#numbers.formatDecimal(p.amount, 1, 'COMMA', 2, 'POINT')} ${p.currency}|"></td>
+                    <td><span th:class="|badge ${p.status}|" th:text="${p.status}"></span></td>
+                    <td th:text="${p.failureReason}"></td>
+                </tr>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

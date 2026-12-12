@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <!-- Reload until the payment reaches its final status. -->
+    <meta th:if="${payment.status.name() == 'INITIATED'}" http-equiv="refresh" content="1">
+    <title>Payment</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<header><a th:href="@{/}">Payment Engine</a><nav><a th:href="@{/}">Payments</a><a href="http://localhost:8081/">Accounts</a></nav></header>
+<main class="detail">
+    <section class="card">
+        <div class="title">
+            <h1>Payment</h1>
+            <span th:class="|badge ${payment.status}|" th:text="${payment.status}"></span>
+        </div>
+        <p class="big" th:text="|${#numbers.formatDecimal(payment.amount, 1, 'COMMA', 2, 'POINT')} ${payment.currency}|"></p>
+        <p class="error alert" th:if="${payment.failureReason}" th:text="${payment.failureReason}"></p>
+        <table>
+            <tr><th>From</th><td th:text="${payment.payer}"></td></tr>
+            <tr><th>To</th><td th:text="${payment.payee}"></td></tr>
+            <tr><th>Transaction ID</th><td class="mono" th:text="${payment.transactionId}"></td></tr>
+            <tr><th>Payment ID</th><td class="mono" th:text="${payment.id}"></td></tr>
+            <tr><th>Created</th><td th:text="${payment.createdAt}"></td></tr>
+            <tr><th>Updated</th><td th:text="${payment.updatedAt}"></td></tr>
+        </table>
+        <h2 class="section">Transaction flow</h2>
+        <p class="hint" th:if="${steps.isEmpty()}">No steps recorded for this payment.</p>
+        <ol class="flow">
+            <li th:each="s : ${steps}" th:classappend="${s.step}">
+                <strong th:text="${s.step}"></strong>
+                <span class="time" th:text="${#temporals.format(s.createdAt.atZone('UTC'), 'HH:mm:ss.SSS')} + ' UTC'"></span>
+                <div th:text="${s.detail}"></div>
+            </li>
+        </ol>
+        <a class="button" th:href="@{/}">New payment</a>
+    </section>
+</main>
+</body>
+</html>

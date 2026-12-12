@@ -11,5 +11,11 @@ services:
     volumes:
       - payment-db-data:/var/lib/postgresql
 
+  kafka:
+    image: apache/kafka:4.1.1
+    container_name: payment-kafka
+    ports:
+      - "9092:9092"
+
 volumes:
   payment-db-data:

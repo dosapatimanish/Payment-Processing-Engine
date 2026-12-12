@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+	xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+	<modelVersion>4.0.0</modelVersion>
+	<parent>
+		<groupId>org.springframework.boot</groupId>
+		<artifactId>spring-boot-starter-parent</artifactId>
+		<version>4.2.0</version>
+		<relativePath/>
+	</parent>
+	<groupId>com.payment.processing.engine</groupId>
+	<artifactId>payment-processing-engine</artifactId>
+	<version>0.0.1-SNAPSHOT</version>
+	<packaging>pom</packaging>
+
+	<modules>
+		<module>events</module>
+		<module>common</module>
+		<module>payment-service</module>
+		<module>account-service</module>
+		<module>fee-service</module>
+		<module>settlement-service</module>
+	</modules>
+
+	<properties>
+		<java.version>25</java.version>
+		<!-- PostgreSQL rejects legacy JVM zone ids such as Asia/Calcutta -->
+		<argLine>-Duser.timezone=UTC</argLine>
+	</properties>
+</project>
