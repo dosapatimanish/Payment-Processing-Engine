@@ -16,6 +16,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.payment.processing.engine.payment.dto.CreatePaymentRequest;
+import com.payment.processing.engine.payment.entity.Resolution;
 import com.payment.processing.engine.payment.service.PaymentService;
 import jakarta.validation.Valid;
 
@@ -58,7 +59,31 @@ public class PaymentPageController {
     public String details(@PathVariable UUID id, Model model) {
         model.addAttribute("payment", service.get(id));
         model.addAttribute("steps", service.steps(id));
+        model.addAttribute("stuckAt", service.stuckAt(id).map(Enum::name).orElse(null));
         return "payment";
+    }
+
+    @GetMapping("/ui/review")
+    public String review(Model model) {
+        model.addAttribute("payments", service.underReview());
+        return "review";
+    }
+
+    @PostMapping("/ui/payments/{id}/resolve")
+    public String resolve(@PathVariable UUID id, @RequestParam Resolution resolution,
+            @RequestParam(defaultValue = "false") boolean checked, Model model) {
+        // Saying what the bank did moves or returns money, so the reviewer must have looked.
+        if (resolution != Resolution.TRY_AGAIN && !checked) {
+            model.addAttribute("error", "Tick the box to confirm you checked with the bank");
+            return details(id, model);
+        }
+        try {
+            service.resolve(id, resolution);
+        } catch (ResponseStatusException e) {
+            model.addAttribute("error", e.getReason());
+            return details(id, model);
+        }
+        return "redirect:/ui/payments/" + id;
     }
 
     private String page(Model model) {

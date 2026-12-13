@@ -3,13 +3,13 @@
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <!-- Reload until the payment reaches its final status. -->
+    <!-- Reload while the payment is still moving. -->
     <meta th:if="${payment.status.name() == 'INITIATED'}" http-equiv="refresh" content="1">
     <title>Payment</title>
     <link rel="stylesheet" th:href="@{/css/app.css}">
 </head>
 <body>
-<header><a th:href="@{/}">Payment Engine</a><nav><a th:href="@{/}">Payments</a><a href="http://localhost:8081/">Accounts</a></nav></header>
+<header><a th:href="@{/}">Payment Engine</a><nav><a th:href="@{/}">Payments</a><a th:href="@{/ui/review}">Needs review</a><a href="http://localhost:8081/">Accounts</a></nav></header>
 <main class="detail">
     <section class="card">
         <div class="title">
@@ -26,6 +26,18 @@
             <tr><th>Created</th><td th:text="${payment.createdAt}"></td></tr>
             <tr><th>Updated</th><td th:text="${payment.updatedAt}"></td></tr>
         </table>
+        <p class="error alert" th:if="${error}" th:text="${error}"></p>
+        <form th:if="${stuckAt}" th:action="@{/ui/payments/{id}/resolve(id=${payment.id})}" method="post">
+            <h2 class="section">Review</h2>
+            <p>No reply at <strong th:text="${stuckAt}"></strong>.</p>
+            <th:block th:if="${stuckAt == 'SETTLE_WITH_BANK'}">
+                <p class="hint">Look up the payment ID at the bank first. A wrong answer pays twice or loses the payment.</p>
+                <label class="check"><input type="checkbox" name="checked" value="true"> I checked with the bank</label>
+                <button type="submit" name="resolution" value="BANK_PAID">Bank paid: complete the payment</button>
+                <button type="submit" name="resolution" value="BANK_DID_NOT_PAY">Bank did not pay: return the money</button>
+            </th:block>
+            <button type="submit" name="resolution" value="TRY_AGAIN">Try this step again</button>
+        </form>
         <h2 class="section">Transaction flow</h2>
         <p class="hint" th:if="${steps.isEmpty()}">No steps recorded for this payment.</p>
         <ol class="flow">

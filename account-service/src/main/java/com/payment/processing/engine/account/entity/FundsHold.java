@@ -62,6 +62,10 @@ public class FundsHold {
         status = outcome;
     }
 
+    public Status getStatus() {
+        return status;
+    }
+
     public UUID getPaymentId() {
         return paymentId;
     }

@@ -76,7 +76,12 @@ public class AccountService {
     }
 
     public void release(UUID paymentId) {
-        FundsHold hold = lockHold(paymentId);
+        // Safe to repeat, and safe if the hold was never made.
+        FundsHold hold = holds.lockByPaymentId(paymentId).orElse(null);
+        if (hold == null || hold.getStatus() == FundsHold.Status.RELEASED) {
+            log.info("Nothing to release paymentId={}", paymentId);
+            return;
+        }
         hold.close(FundsHold.Status.RELEASED);
         lock(hold.getAccountId()).release(hold.getAmount());
         log.info("Hold released paymentId={} account={} amount={}", paymentId, hold.getAccountId(), hold.getAmount());
@@ -84,6 +89,10 @@ public class AccountService {
 
     public void post(UUID paymentId, String payee, BigDecimal amount, BigDecimal fee, BigDecimal tax) {
         FundsHold hold = lockHold(paymentId);
+        if (hold.getStatus() == FundsHold.Status.CONSUMED) {
+            log.info("Ledger already posted paymentId={}", paymentId);
+            return;
+        }
         BigDecimal total = amount.add(fee).add(tax);
         if (total.compareTo(hold.getAmount()) != 0) {
             throw new IllegalStateException("Posting does not match the hold for payment " + paymentId);

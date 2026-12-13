@@ -13,4 +13,13 @@ Payments: http://localhost:8080. Accounts: http://localhost:8081.
 
 Tests need Java 25 and Docker: `.\mvnw test`.
 
-Saga recovery, Resilience4j and AWS deployment are not built yet. See [docs/FLOW.md](docs/FLOW.md) for how it works.
+AWS deployment is not built yet.
+
+## Documentation
+
+- [Payment flow](docs/FLOW.md)
+- [Tables](docs/DATA.md)
+- [Reliable messaging](docs/MESSAGING.md)
+- [Resilience](docs/RESILIENCE.md)
+- [Saga](docs/SAGA.md)
+- [Running and logs](docs/RUNNING.md)

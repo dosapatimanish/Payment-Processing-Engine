@@ -48,7 +48,8 @@ class PaymentApiIntegrationTest {
 
     @BeforeEach
     void clean() {
-        repository.deleteAll();
+        // Earlier payments may still be moving; a bulk delete does not check their version.
+        repository.deleteAllInBatch();
     }
 
     private ResultActions create(String key, String body) throws Exception {

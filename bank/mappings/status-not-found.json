@@ -1,0 +1,4 @@
+{
+  "request": { "method": "GET", "urlPathPattern": "/transfers/.+" },
+  "response": { "status": 404 }
+}

@@ -22,6 +22,8 @@ input:focus { outline: 2px solid var(--accent); border-color: transparent; }
 button, .button { display: inline-block; margin-top: 1.2rem; padding: .65rem 1.2rem; font: inherit; font-weight: 600; color: #fff; background: var(--accent); border: 0; border-radius: 8px; cursor: pointer; text-decoration: none; }
 button { width: 100%; }
 button:hover, .button:hover { background: var(--accent-dark); }
+.check { display: flex; gap: .5rem; align-items: center; }
+.check input { width: auto; margin: 0; }
 .hint { margin: 1rem 0 0; font-size: .8rem; color: var(--muted); }
 .error { color: var(--bad); font-size: .8rem; }
 .alert { background: var(--bad-bg); border-radius: 8px; padding: .6rem .8rem; }
@@ -36,6 +38,7 @@ td a { color: var(--accent); font-family: Consolas, monospace; }
 .badge { display: inline-block; padding: .15rem .6rem; border-radius: 999px; font-size: .72rem; font-weight: 700; }
 .COMPLETED { background: var(--ok-bg); color: var(--ok); }
 .FAILED { background: var(--bad-bg); color: var(--bad); }
+.NEEDS_REVIEW { background: var(--bad-bg); color: var(--bad); border: 1px dashed currentColor; }
 .INITIATED { background: var(--wait-bg); color: var(--wait); }
 .title { display: flex; justify-content: space-between; align-items: center; }
 .big { font-size: 2rem; font-weight: 700; margin: 0 0 1rem; }

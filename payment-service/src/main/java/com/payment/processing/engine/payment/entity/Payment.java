@@ -15,6 +15,7 @@ import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 
 @Entity
 @Table(name = "payment")
@@ -55,6 +56,21 @@ public class Payment {
     @Column(name = "failure_reason")
     private String failureReason;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "saga_step", length = 32)
+    private SagaStep sagaStep;
+
+    // Null once no reply is being waited for.
+    @Column
+    private Instant deadline;
+
+    @Column(nullable = false)
+    private int resends;
+
+    // A reply and the overdue job must not overwrite each other's change.
+    @Version
+    private long version;
+
     @CreationTimestamp
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -91,21 +107,69 @@ public class Payment {
         return tax;
     }
 
-    public void complete() {
-        leaveInitiated(PaymentStatus.COMPLETED);
+    /** COMPLETED and FAILED are final. */
+    public boolean isOpen() {
+        return status == PaymentStatus.INITIATED || status == PaymentStatus.NEEDS_REVIEW;
     }
 
-    public void fail(String reason) {
-        leaveInitiated(PaymentStatus.FAILED);
+    public void await(SagaStep step, Instant until) {
+        requireOpen();
+        status = PaymentStatus.INITIATED;
+        sagaStep = step;
+        deadline = until;
+        resends = 0;
+    }
+
+    public void resent(Instant until) {
+        requireOpen();
+        resends++;
+        deadline = until;
+    }
+
+    public void flagForReview(String reason) {
+        requireOpen();
+        status = PaymentStatus.NEEDS_REVIEW;
+        // A payment that was already failing keeps the reason why.
+        if (failureReason == null) {
+            failureReason = reason;
+        }
+        deadline = null;
+    }
+
+    /** Remembers why, for when the hold has been released. */
+    public void failLater(String reason) {
+        requireOpen();
         failureReason = reason;
     }
 
-    // COMPLETED and FAILED are final.
-    private void leaveInitiated(PaymentStatus next) {
-        if (status != PaymentStatus.INITIATED) {
-            throw new IllegalStateException("Payment " + id + " cannot go from " + status + " to " + next);
+    public void complete() {
+        finish(PaymentStatus.COMPLETED);
+        failureReason = null;
+    }
+
+    public void fail(String reason) {
+        finish(PaymentStatus.FAILED);
+        failureReason = reason;
+    }
+
+    private void finish(PaymentStatus outcome) {
+        requireOpen();
+        status = outcome;
+        deadline = null;
+    }
+
+    private void requireOpen() {
+        if (!isOpen()) {
+            throw new IllegalStateException("Payment " + id + " is already " + status);
         }
-        status = next;
+    }
+
+    public SagaStep getSagaStep() {
+        return sagaStep;
+    }
+
+    public int getResends() {
+        return resends;
     }
 
     public String getFailureReason() {

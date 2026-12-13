@@ -1,0 +1,9 @@
+{
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/transfers",
+    "bodyPatterns": [ { "matchesJsonPath": "$[?(@.payee == 'slow')]" } ]
+  },
+  "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "jsonBody": { "status": "ACCEPTED" }, "fixedDelayMilliseconds": 5000 }
+}

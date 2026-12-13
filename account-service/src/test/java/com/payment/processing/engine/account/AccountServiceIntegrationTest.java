@@ -107,6 +107,21 @@ class AccountServiceIntegrationTest {
     }
 
     @Test
+    void compensationAndPostingAreSafeToRepeat() {
+        accounts.release(UUID.randomUUID());
+
+        UUID released = hold("500");
+        accounts.release(released);
+        accounts.release(released);
+        assertThat(alice("held_amount")).isZero();
+
+        UUID posted = hold("101");
+        accounts.post(posted, "bob", new BigDecimal("100"), BigDecimal.ONE, BigDecimal.ZERO);
+        accounts.post(posted, "bob", new BigDecimal("100"), BigDecimal.ONE, BigDecimal.ZERO);
+        assertThat(alice("balance")).isEqualByComparingTo("99899");
+    }
+
+    @Test
     void rejectsLowBalance() {
         jdbc.update("update account.account set balance = 100 where id = 'alice'");
 

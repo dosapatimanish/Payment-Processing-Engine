@@ -1,0 +1,9 @@
+{
+  "priority": 1,
+  "request": {
+    "method": "POST",
+    "urlPath": "/transfers",
+    "bodyPatterns": [ { "matchesJsonPath": "$[?(@.payee == 'down')]" } ]
+  },
+  "response": { "status": 503 }
+}

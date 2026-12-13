@@ -1,0 +1,5 @@
+{
+  "priority": 10,
+  "request": { "method": "POST", "urlPath": "/transfers" },
+  "response": { "status": 200, "headers": { "Content-Type": "application/json" }, "jsonBody": { "status": "ACCEPTED" } }
+}

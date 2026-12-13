@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Needs review</title>
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<header><a th:href="@{/}">Payment Engine</a><nav><a th:href="@{/}">Payments</a><a th:href="@{/ui/review}">Needs review</a><a href="http://localhost:8081/">Accounts</a></nav></header>
+<main>
+    <section class="card">
+        <h1>Needs review</h1>
+        <p class="hint" th:if="${payments.isEmpty()}">Nothing to review.</p>
+        <div class="scroll" th:unless="${payments.isEmpty()}">
+            <table>
+                <tr><th>Transaction ID</th><th>From</th><th>To</th><th>Amount</th><th>Created</th><th>Reason</th></tr>
+                <tr th:each="p : ${payments}">
+                    <td><a th:href="@{/ui/payments/{id}(id=${p.id})}" th:text="${p.transactionId}"></a></td>
+                    <td th:text="${p.payer}"></td>
+                    <td th:text="${p.payee}"></td>
+                    <td class="amount" th:text="|${#numbers.formatDecimal(p.amount, 1, 'COMMA', 2, 'POINT')} ${p.currency}|"></td>
+                    <td th:text="${p.createdAt}"></td>
+                    <td th:text="${p.failureReason}"></td>
+                </tr>
+            </table>
+        </div>
+    </section>
+</main>
+</body>
+</html>

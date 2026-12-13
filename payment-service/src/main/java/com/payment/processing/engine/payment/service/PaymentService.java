@@ -18,7 +18,10 @@ import org.springframework.web.server.ResponseStatusException;
 import com.payment.processing.engine.payment.dto.CreatePaymentRequest;
 import com.payment.processing.engine.payment.dto.PaymentResponse;
 import com.payment.processing.engine.payment.entity.Payment;
+import com.payment.processing.engine.payment.entity.PaymentStatus;
 import com.payment.processing.engine.payment.entity.PaymentStep;
+import com.payment.processing.engine.payment.entity.Resolution;
+import com.payment.processing.engine.payment.entity.SagaStep;
 import com.payment.processing.engine.payment.messaging.PaymentCoordinator;
 import com.payment.processing.engine.payment.repository.PaymentRepository;
 import com.payment.processing.engine.payment.repository.PaymentStepRepository;
@@ -97,6 +100,32 @@ public class PaymentService {
                     return PaymentResponse.from(payment);
                 })
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment not found"));
+    }
+
+    public List<PaymentResponse> underReview() {
+        return repository.findByStatusOrderByCreatedAt(PaymentStatus.NEEDS_REVIEW).stream()
+                .map(PaymentResponse::from)
+                .toList();
+    }
+
+    /** The step a payment under review is stuck at. Empty for any other payment. */
+    public Optional<SagaStep> stuckAt(UUID id) {
+        return repository.findById(id)
+                .filter(payment -> payment.getStatus() == PaymentStatus.NEEDS_REVIEW)
+                .map(Payment::getSagaStep);
+    }
+
+    public void resolve(UUID id, Resolution resolution) {
+        transaction.executeWithoutResult(status -> {
+            Payment payment = repository.findById(id)
+                    .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Payment not found"));
+            // A late reply or another reviewer may have got there first.
+            if (payment.getStatus() != PaymentStatus.NEEDS_REVIEW) {
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "This payment is no longer under review");
+            }
+            follow(payment);
+            coordinator.resolve(payment, resolution);
+        });
     }
 
     public List<PaymentStep> steps(UUID paymentId) {

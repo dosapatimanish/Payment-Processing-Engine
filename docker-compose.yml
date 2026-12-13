@@ -1,5 +1,5 @@
 # Everything:            docker compose up -d --build
-# Database and Kafka only, to run the services from the IDE:  docker compose up -d db kafka
+# Database and Kafka only, to run the services from the IDE:  docker compose up -d db kafka bank
 
 x-service: &service
   restart: unless-stopped
@@ -58,6 +58,14 @@ services:
       timeout: 10s
       retries: 12
 
+  # Stands in for the external bank. Its answers are in bank/mappings.
+  bank:
+    image: wiremock/wiremock:3.13.1
+    ports:
+      - "127.0.0.1:8089:8080"
+    volumes:
+      - ./bank/mappings:/home/wiremock/mappings:ro
+
   # The pages have no login, so they are published to this machine only.
   payment-service:
     <<: *service
@@ -65,7 +73,10 @@ services:
       context: .
       args:
         SERVICE: payment-service
-    environment: *environment
+    environment:
+      <<: *environment
+      # Short, for testing. Use 3m otherwise, to outlast Kafka's retries.
+      SAGA_STEP_TIMEOUT: ${SAGA_STEP_TIMEOUT:-20s}
     ports:
       - "127.0.0.1:8080:8080"
 
@@ -96,7 +107,9 @@ services:
       context: .
       args:
         SERVICE: settlement-service
-    environment: *environment
+    environment:
+      <<: *environment
+      BANK_URL: http://bank:8080
 
 volumes:
   payment-db-data:
