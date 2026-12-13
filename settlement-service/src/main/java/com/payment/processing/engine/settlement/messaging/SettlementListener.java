@@ -4,9 +4,10 @@ import org.apache.kafka.clients.admin.NewTopic;
 import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.TopicBuilder;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
+import com.payment.processing.engine.common.Inbox;
+import com.payment.processing.engine.common.Outbox;
 import com.payment.processing.engine.events.Message;
 import com.payment.processing.engine.events.PaymentSettled;
 import com.payment.processing.engine.events.SettlePayment;
@@ -18,11 +19,13 @@ import com.payment.processing.engine.settlement.service.MockSettlementBank;
 class SettlementListener {
 
     private final MockSettlementBank bank;
-    private final KafkaTemplate<Object, Object> kafka;
+    private final Inbox inbox;
+    private final Outbox outbox;
 
-    SettlementListener(MockSettlementBank bank, KafkaTemplate<Object, Object> kafka) {
+    SettlementListener(MockSettlementBank bank, Inbox inbox, Outbox outbox) {
         this.bank = bank;
-        this.kafka = kafka;
+        this.inbox = inbox;
+        this.outbox = outbox;
     }
 
     @Bean
@@ -30,12 +33,21 @@ class SettlementListener {
         return TopicBuilder.name(Topics.SETTLEMENT_COMMANDS).partitions(Topics.PARTITIONS).replicas(1).build();
     }
 
+    @Bean
+    static NewTopic settlementCommandsDeadLetters() {
+        return TopicBuilder.name(Topics.deadLetter(Topics.SETTLEMENT_COMMANDS)).partitions(Topics.PARTITIONS).replicas(1).build();
+    }
+
     @KafkaListener(topics = Topics.SETTLEMENT_COMMANDS)
     void on(SettlePayment command) {
-        boolean accepted = bank.settle(command.header().paymentId(), command.payee(), command.amount(),
-                command.currency());
-        Message reply = accepted ? new PaymentSettled(command.header().next())
-                : new SettlementRejected(command.header().next());
-        kafka.send(Topics.PAYMENT_REPLIES, command.header().paymentId().toString(), reply).join();
+        // A crash after the bank call but before the commit calls the bank again. A real bank
+        // must be given the payment id as its idempotency key.
+        inbox.once(command, () -> {
+            boolean accepted = bank.settle(command.header().paymentId(), command.payee(), command.amount(),
+                    command.currency());
+            Message reply = accepted ? new PaymentSettled(command.header().next())
+                    : new SettlementRejected(command.header().next());
+            outbox.add(Topics.PAYMENT_REPLIES, reply);
+        });
     }
 }

@@ -10,10 +10,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.annotation.KafkaHandler;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.TopicBuilder;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.support.TransactionTemplate;
 
+import com.payment.processing.engine.common.Inbox;
+import com.payment.processing.engine.common.Outbox;
 import com.payment.processing.engine.events.CalculateFee;
 import com.payment.processing.engine.events.FeeCalculated;
 import com.payment.processing.engine.events.FundsHeld;
@@ -35,7 +35,10 @@ import com.payment.processing.engine.payment.entity.PaymentStep;
 import com.payment.processing.engine.payment.repository.PaymentRepository;
 import com.payment.processing.engine.payment.repository.PaymentStepRepository;
 
-/** Drives each payment: fee, hold, settle, post, complete. Sends commands and reacts to replies. */
+/**
+ * Drives each payment: fee, hold, settle, post, complete. Sends commands and reacts to replies.
+ * Each step's database changes and its next command commit in one transaction.
+ */
 @Component
 @KafkaListener(topics = Topics.PAYMENT_REPLIES)
 public class PaymentCoordinator {
@@ -43,15 +46,15 @@ public class PaymentCoordinator {
     private static final Logger log = LoggerFactory.getLogger(PaymentCoordinator.class);
 
     private final PaymentRepository repository;
-    private final KafkaTemplate<Object, Object> kafka;
-    private final TransactionTemplate transaction;
+    private final Inbox inbox;
+    private final Outbox outbox;
     private final PaymentStepRepository steps;
 
-    public PaymentCoordinator(PaymentRepository repository, KafkaTemplate<Object, Object> kafka,
-            TransactionTemplate transaction, PaymentStepRepository steps) {
+    public PaymentCoordinator(PaymentRepository repository, Inbox inbox, Outbox outbox,
+            PaymentStepRepository steps) {
         this.repository = repository;
-        this.kafka = kafka;
-        this.transaction = transaction;
+        this.inbox = inbox;
+        this.outbox = outbox;
         this.steps = steps;
     }
 
@@ -60,10 +63,16 @@ public class PaymentCoordinator {
         return TopicBuilder.name(Topics.PAYMENT_REPLIES).partitions(Topics.PARTITIONS).replicas(1).build();
     }
 
+    @Bean
+    static NewTopic paymentRepliesDeadLetters() {
+        return TopicBuilder.name(Topics.deadLetter(Topics.PAYMENT_REPLIES)).partitions(Topics.PARTITIONS).replicas(1).build();
+    }
+
+    /** Call inside the transaction that saves the payment. */
     public void start(Payment payment) {
         record(payment.getId(), "INITIATED", "Payment received, asking for the fee");
         log.info("Flow started paymentId={} step=CALCULATE_FEE", payment.getId());
-        send(Topics.FEE_COMMANDS, new CalculateFee(Header.first(payment.getId(), payment.getTransactionId()),
+        outbox.add(Topics.FEE_COMMANDS, new CalculateFee(Header.first(payment.getId(), payment.getTransactionId()),
                 payment.getAmount(), payment.getCurrency()));
     }
 
@@ -73,7 +82,7 @@ public class PaymentCoordinator {
             next(payment, "HOLD_FUNDS");
             record(payment.getId(), "FEE_CALCULATED", "Fee " + reply.fee() + ", tax " + reply.tax());
             Payment saved = update(payment.getId(), current -> current.applyFee(reply.fee(), reply.tax()));
-            send(Topics.ACCOUNT_COMMANDS, new HoldFunds(reply.header().next(), saved.getPayer(), saved.getPayee(),
+            outbox.add(Topics.ACCOUNT_COMMANDS, new HoldFunds(reply.header().next(), saved.getPayer(), saved.getPayee(),
                     saved.getAmount().add(reply.fee()).add(reply.tax()), saved.getCurrency()));
         });
     }
@@ -83,7 +92,7 @@ public class PaymentCoordinator {
         whileInitiated(reply, payment -> {
             next(payment, "SETTLE_WITH_BANK");
             record(payment.getId(), "FUNDS_HELD", "Money held, sending to the bank");
-            send(Topics.SETTLEMENT_COMMANDS, new SettlePayment(reply.header().next(), payment.getPayee(),
+            outbox.add(Topics.SETTLEMENT_COMMANDS, new SettlePayment(reply.header().next(), payment.getPayee(),
                     payment.getAmount(), payment.getCurrency()));
         });
     }
@@ -101,7 +110,7 @@ public class PaymentCoordinator {
         whileInitiated(reply, payment -> {
             next(payment, "POST_LEDGER");
             record(payment.getId(), "BANK_ACCEPTED", "Bank accepted, posting the ledger");
-            send(Topics.ACCOUNT_COMMANDS, new PostLedger(reply.header().next(), payment.getPayee(),
+            outbox.add(Topics.ACCOUNT_COMMANDS, new PostLedger(reply.header().next(), payment.getPayee(),
                     payment.getAmount(), payment.getFee(), payment.getTax()));
         });
     }
@@ -111,7 +120,7 @@ public class PaymentCoordinator {
         whileInitiated(reply, payment -> {
             next(payment, "RELEASE_HOLD");
             record(payment.getId(), "BANK_REJECTED", "Bank rejected, releasing the hold");
-            send(Topics.ACCOUNT_COMMANDS, new ReleaseHold(reply.header().next()));
+            outbox.add(Topics.ACCOUNT_COMMANDS, new ReleaseHold(reply.header().next()));
         });
     }
 
@@ -132,12 +141,12 @@ public class PaymentCoordinator {
         });
     }
 
-    // Replies for unknown or finished payments are ignored.
+    // Repeated replies, and replies for unknown or finished payments, are ignored.
     private void whileInitiated(Message reply, Consumer<Payment> step) {
-        repository.findById(reply.header().paymentId())
+        inbox.once(reply, () -> repository.findById(reply.header().paymentId())
                 .filter(payment -> payment.getStatus() == PaymentStatus.INITIATED)
                 .ifPresentOrElse(step, () -> log.warn("Ignored {} paymentId={}: unknown or already finished",
-                        reply.getClass().getSimpleName(), reply.header().paymentId()));
+                        reply.getClass().getSimpleName(), reply.header().paymentId())));
     }
 
     private void record(UUID paymentId, String step, String detail) {
@@ -149,11 +158,8 @@ public class PaymentCoordinator {
     }
 
     private Payment update(UUID paymentId, Consumer<Payment> change) {
-        Payment updated = transaction.execute(status -> {
-            Payment current = repository.findById(paymentId).orElseThrow();
-            change.accept(current);
-            return current;
-        });
+        Payment updated = repository.findById(paymentId).orElseThrow();
+        change.accept(updated);
         if (updated.getStatus() == PaymentStatus.COMPLETED) {
             record(paymentId, "COMPLETED", "Payment completed");
             log.info("Flow finished paymentId={} status=COMPLETED", paymentId);
@@ -162,9 +168,5 @@ public class PaymentCoordinator {
             log.warn("Flow finished paymentId={} status=FAILED reason={}", paymentId, updated.getFailureReason());
         }
         return updated;
-    }
-
-    private void send(String topic, Message message) {
-        kafka.send(topic, message.header().paymentId().toString(), message).join();
     }
 }

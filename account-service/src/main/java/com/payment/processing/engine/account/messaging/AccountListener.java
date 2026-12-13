@@ -7,9 +7,10 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.kafka.annotation.KafkaHandler;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.config.TopicBuilder;
-import org.springframework.kafka.core.KafkaTemplate;
 import org.springframework.stereotype.Component;
 
+import com.payment.processing.engine.common.Inbox;
+import com.payment.processing.engine.common.Outbox;
 import com.payment.processing.engine.account.exception.AccountRejectedException;
 import com.payment.processing.engine.account.service.AccountService;
 import com.payment.processing.engine.events.FundsHeld;
@@ -22,7 +23,7 @@ import com.payment.processing.engine.events.PostLedger;
 import com.payment.processing.engine.events.ReleaseHold;
 import com.payment.processing.engine.events.Topics;
 
-// Replies are sent only after the database transaction in AccountService has committed.
+// The money change, the reply and the processed event id commit in one transaction.
 @Component
 @KafkaListener(topics = Topics.ACCOUNT_COMMANDS)
 class AccountListener {
@@ -30,16 +31,23 @@ class AccountListener {
     private static final Logger log = LoggerFactory.getLogger(AccountListener.class);
 
     private final AccountService accounts;
-    private final KafkaTemplate<Object, Object> kafka;
+    private final Inbox inbox;
+    private final Outbox outbox;
 
-    AccountListener(AccountService accounts, KafkaTemplate<Object, Object> kafka) {
+    AccountListener(AccountService accounts, Inbox inbox, Outbox outbox) {
         this.accounts = accounts;
-        this.kafka = kafka;
+        this.inbox = inbox;
+        this.outbox = outbox;
     }
 
     @Bean
     static NewTopic accountCommands() {
         return TopicBuilder.name(Topics.ACCOUNT_COMMANDS).partitions(Topics.PARTITIONS).replicas(1).build();
+    }
+
+    @Bean
+    static NewTopic accountCommandsDeadLetters() {
+        return TopicBuilder.name(Topics.deadLetter(Topics.ACCOUNT_COMMANDS)).partitions(Topics.PARTITIONS).replicas(1).build();
     }
 
     @KafkaHandler
@@ -74,8 +82,10 @@ class AccountListener {
     }
 
     private void handle(Message command, java.util.function.Supplier<Message> work) {
-        Message reply = work.get();
-        log.debug("Replying {} paymentId={}", reply.getClass().getSimpleName(), command.header().paymentId());
-        kafka.send(Topics.PAYMENT_REPLIES, command.header().paymentId().toString(), reply).join();
+        inbox.once(command, () -> {
+            Message reply = work.get();
+            log.debug("Replying {} paymentId={}", reply.getClass().getSimpleName(), command.header().paymentId());
+            outbox.add(Topics.PAYMENT_REPLIES, reply);
+        });
     }
 }

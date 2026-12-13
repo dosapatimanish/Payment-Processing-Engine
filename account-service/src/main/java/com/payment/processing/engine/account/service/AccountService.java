@@ -57,6 +57,8 @@ public class AccountService {
         return accounts.findAll(Sort.by("id"));
     }
 
+    // A rejection happens before anything is changed, and the caller still has a reply to save.
+    @Transactional(noRollbackFor = AccountRejectedException.class)
     public void hold(UUID paymentId, String payer, String payee, BigDecimal total, String currency) {
         log.debug("Checking paymentId={} payer={} payee={} total={} {}", paymentId, payer, payee, total, currency);
         if (payer.startsWith(SYSTEM) || payee.startsWith(SYSTEM)) {

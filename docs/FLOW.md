@@ -1,6 +1,6 @@
 # Payment flow
 
-Covers what is built today: phases 1 to 3 of the build plan, plus logging and the test screens. Phases 4 to 6 (reliable messaging, saga recovery, Docker and AWS) are not built.
+Covers what is built today: phases 1 to 4 of the build plan, plus logging, the test screens and running in Docker. Phase 5 (saga recovery) and the AWS part of phase 6 are not built.
 
 ## 1. System overview
 
@@ -27,9 +27,11 @@ flowchart LR
 
     payment --> pdb[("schema payment")]
     account --> adb[("schema account")]
+    fee --> fdb[("schema fee")]
+    settlement --> sdb[("schema settlement")]
 ```
 
-Every Kafka message is keyed by payment ID and carries the transaction ID. The fee and settlement services store nothing.
+Every Kafka message is keyed by payment ID and carries the transaction ID. The fee and settlement services store only their outbox and processed events.
 
 ## 2. Transaction flow
 
@@ -177,7 +179,7 @@ erDiagram
     }
 ```
 
-`payment` and `payment_step` are in schema `payment`. The other three are in schema `account`. `payment_id` in the account schema has no foreign key, because no service reads another's tables.
+`payment` and `payment_step` are in schema `payment`. The other three are in schema `account`. All four schemas, `fee` and `settlement` included, also have `outbox` and `processed_event` (section 5). `payment_id` in the account schema has no foreign key, because no service reads another's tables.
 
 ### Writes at each step, successful payment
 
@@ -263,8 +265,130 @@ Failure methods:
 | `ReleaseHold` | `account-commands` | `AccountListener.on` | `AccountService.release` |
 | `HoldReleased` | `payment-replies` | `PaymentCoordinator.on` | `Payment.fail` |
 
-## 5. Known gaps
+## 5. Reliable messaging
 
-- A crash between saving to the database and sending to Kafka can leave a payment `INITIATED`, possibly with money held. Phases 4 and 5 address this.
-- A redelivered message can fail or repeat a step. Phase 4 adds duplicate detection.
+Each service has an `outbox` and a `processed_event` table in its own schema.
+
+- A handler records the event ID, makes its changes and writes the next message to the outbox in one transaction. A repeated event ID is ignored.
+- A scheduled job sends unsent outbox rows, locking them with `FOR UPDATE SKIP LOCKED`, and marks each one sent after Kafka confirms it. A message can be sent twice but is not lost.
+- The diagrams and tables above show a send as one step, and leave out the two tables below.
+- A failed message is retried with backoff for about a minute, then moved to `<topic>-dlt`. Unreadable messages and broken business rules go there at once.
+
+### Whole payment through outbox, scheduler and Kafka
+
+Successful payment. Each self-arrow is one database transaction, which also records the received event ID in `processed_event`. The first one has no received event. "Scheduler" is that service's own `OutboxPublisher`.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant P as payment-service
+    participant K as Kafka
+    participant F as fee-service
+    participant A as account-service
+    participant S as settlement-service
+    P->>P: save payment INITIATED + CalculateFee into outbox
+    P->>K: scheduler sends CalculateFee to fee-commands
+    K->>F: CalculateFee
+    F->>F: calculate fee and GST + FeeCalculated into outbox
+    F->>K: scheduler sends FeeCalculated to payment-replies
+    K->>P: FeeCalculated
+    P->>P: save fee and tax + HoldFunds into outbox
+    P->>K: scheduler sends HoldFunds to account-commands
+    K->>A: HoldFunds
+    A->>A: hold the money + FundsHeld into outbox
+    A->>K: scheduler sends FundsHeld to payment-replies
+    K->>P: FundsHeld
+    P->>P: save step FUNDS_HELD + SettlePayment into outbox
+    P->>K: scheduler sends SettlePayment to settlement-commands
+    K->>S: SettlePayment
+    S->>S: call the mock bank + PaymentSettled into outbox
+    S->>K: scheduler sends PaymentSettled to payment-replies
+    K->>P: PaymentSettled
+    P->>P: save step BANK_ACCEPTED + PostLedger into outbox
+    P->>K: scheduler sends PostLedger to account-commands
+    K->>A: PostLedger
+    A->>A: post the ledger, money moves + LedgerPosted into outbox
+    A->>K: scheduler sends LedgerPosted to payment-replies
+    K->>P: LedgerPosted
+    P->>P: status COMPLETED
+```
+
+If Kafka is down, the row stays in `outbox` with `sent_at` null and the scheduler tries again. If the service stops after sending but before setting `sent_at`, the message is sent again and the receiver ignores the repeat.
+
+### How one message is handled
+
+```mermaid
+sequenceDiagram
+    participant K as Kafka
+    participant L as Listener
+    participant D as Database
+    participant S as OutboxPublisher
+
+    K->>L: message
+    rect rgb(227, 242, 253)
+        Note over L,D: one transaction
+        L->>D: insert event ID into processed_event
+        L->>D: business changes
+        L->>D: insert next message into outbox
+    end
+    loop 200 ms after the previous run
+        S->>D: lock unsent rows
+        S->>K: send
+        K-->>S: confirmed
+        S->>D: set sent_at
+    end
+```
+
+### Tables
+
+| Table | Columns | Meaning |
+|---|---|---|
+| `outbox` | `id`, `event_id`, `topic`, `message_type`, `payload`, `created_at`, `sent_at` | `sent_at` is null until Kafka confirms |
+| `processed_event` | `event_id`, `processed_at` | messages already handled |
+
+### Classes, all in `common`
+
+| Class | Does |
+|---|---|
+| `Outbox` | saves a message to send |
+| `OutboxPublisher` | the scheduled job, run by every service; up to 50 rows at a time |
+| `Inbox` | runs a handler once per event ID |
+| `MessagingAutoConfiguration` | turns on scheduling, retries and dead-letter topics |
+
+The delay between runs is set by `messaging.outbox.delay-ms`.
+
+## 6. Running
+
+Everything in Docker:
+
+```powershell
+docker compose up -d --build
+```
+
+Payments are at http://localhost:8080 and accounts at http://localhost:8081, on this machine only.
+
+To run the services from the IDE, start only the database and Kafka with `docker compose up -d db kafka`.
+
+Kafka has two addresses: `localhost:9092` for programs on this machine and `kafka:19092` for containers.
+
+## 7. Logs
+
+Each service writes to the console and to `logs/<service>.log`, in Docker too.
+
+| Line | Meaning |
+|---|---|
+| `Saved to outbox` | message stored, not yet sent |
+| `Publishing N outbox row(s)` | scheduler found messages; idle runs are not logged |
+| `SENT`, `Outbox row N marked sent` | Kafka confirmed |
+| `RECEIVED`, `HANDLED` | listener got and finished a message |
+| `New`, `Ignored repeat of` | first delivery, or a duplicate |
+| `Attempt N failed`, `Moved to <topic>-dlt` | retry, then dead-letter |
+
+The `dev` profile is the default and logs account data. Do not use it in production.
+
+## 8. Known gaps
+
+- A message in a dead-letter topic is not replayed, so its payment stays `INITIATED`, possibly with money held. Phase 5 addresses this.
+- Sent outbox rows and processed events are never deleted.
+- The mock bank could be called twice after a crash. A real bank needs the payment ID as its idempotency key.
 - There is no login on either service.

@@ -16,9 +16,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.payment.processing.engine.payment.dto.CreatePaymentRequest;
@@ -35,6 +37,9 @@ class PaymentServiceTest {
 
     @Mock
     PaymentCoordinator coordinator;
+
+    @Spy
+    TransactionOperations transaction = TransactionOperations.withoutTransaction();
 
     @InjectMocks
     PaymentService service;

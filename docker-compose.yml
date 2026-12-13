@@ -1,3 +1,21 @@
+# Everything:            docker compose up -d --build
+# Database and Kafka only, to run the services from the IDE:  docker compose up -d db kafka
+
+x-service: &service
+  restart: unless-stopped
+  # Log files appear in the logs folder of the project.
+  volumes:
+    - ./logs:/app/logs
+  depends_on:
+    db:
+      condition: service_healthy
+    kafka:
+      condition: service_healthy
+
+x-environment: &environment
+  KAFKA_BOOTSTRAP_SERVERS: kafka:19092
+  DB_URL: jdbc:postgresql://db:5432/payment_db
+
 services:
   db:
     image: postgres:18
@@ -10,12 +28,75 @@ services:
       - "5432:5432"
     volumes:
       - payment-db-data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "payment_user", "-d", "payment_db"]
+      interval: 5s
+      retries: 12
 
   kafka:
     image: apache/kafka:4.1.1
     container_name: payment-kafka
     ports:
       - "9092:9092"
+    # Two addresses: localhost:9092 for programs on this machine, kafka:19092 for containers.
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,DOCKER://:19092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://localhost:9092,DOCKER://kafka:19092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,DOCKER:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@localhost:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092 > /dev/null"]
+      interval: 10s
+      timeout: 10s
+      retries: 12
+
+  # The pages have no login, so they are published to this machine only.
+  payment-service:
+    <<: *service
+    build:
+      context: .
+      args:
+        SERVICE: payment-service
+    environment: *environment
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  account-service:
+    <<: *service
+    build:
+      context: .
+      args:
+        SERVICE: account-service
+    environment:
+      <<: *environment
+      # Inside a container it must listen on all addresses; the port mapping keeps it local.
+      SERVER_ADDRESS: 0.0.0.0
+    ports:
+      - "127.0.0.1:8081:8081"
+
+  fee-service:
+    <<: *service
+    build:
+      context: .
+      args:
+        SERVICE: fee-service
+    environment: *environment
+
+  settlement-service:
+    <<: *service
+    build:
+      context: .
+      args:
+        SERVICE: settlement-service
+    environment: *environment
 
 volumes:
   payment-db-data:

@@ -1,1 +1,2 @@
 com.payment.processing.engine.common.KafkaLoggingAutoConfiguration
+com.payment.processing.engine.common.MessagingAutoConfiguration

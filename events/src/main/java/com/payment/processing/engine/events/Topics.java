@@ -9,6 +9,11 @@ public final class Topics {
     public static final String PAYMENT_REPLIES = "payment-replies";
     public static final int PARTITIONS = 3;
 
+    /** Where messages that could not be handled end up. */
+    public static String deadLetter(String topic) {
+        return topic + "-dlt";
+    }
+
     private Topics() {
     }
 }

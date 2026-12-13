@@ -12,6 +12,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.payment.processing.engine.payment.dto.CreatePaymentRequest;
@@ -31,8 +32,11 @@ public class PaymentService {
     private final PaymentCoordinator coordinator;
     private final PaymentStepRepository steps;
 
+    private final TransactionOperations transaction;
+
     public PaymentService(PaymentRepository repository, PaymentCoordinator coordinator,
-            PaymentStepRepository steps) {
+            PaymentStepRepository steps, TransactionOperations transaction) {
+        this.transaction = transaction;
         this.repository = repository;
         this.coordinator = coordinator;
         this.steps = steps;
@@ -52,7 +56,13 @@ public class PaymentService {
                 idempotencyKey, transactionId);
         Payment saved;
         try {
-            saved = repository.saveAndFlush(payment);
+            // The payment and its first command are saved together, and only the request
+            // that inserted the row processes it.
+            saved = transaction.execute(status -> {
+                Payment inserted = repository.saveAndFlush(payment);
+                coordinator.start(inserted);
+                return inserted;
+            });
         } catch (DataIntegrityViolationException e) {
             // A concurrent request with the same key may have inserted first.
             log.warn("Insert rejected by the database, looking for a concurrent request: {}",
@@ -63,8 +73,6 @@ public class PaymentService {
         }
         log.info("Payment created paymentId={} payer={} payee={} amount={} {}", saved.getId(), saved.getPayer(),
                 saved.getPayee(), saved.getAmount(), saved.getCurrency());
-        // Only the request that inserted the row processes it.
-        coordinator.start(saved);
         return PaymentResponse.from(saved);
     }
 
