@@ -1,0 +1,203 @@
+{
+  "info": {
+    "name": "Payment Processing Engine",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    }
+  ],
+  "item": [
+    {
+      "name": "Pay bob",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/payments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{demoKey}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"payer\":\"alice\",\"payee\":\"bob\",\"amount\":100,\"currency\":\"INR\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"demoKey\", pm.variables.replaceIn(\"{{$guid}}\"));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set(\"paymentId\", pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Retry identical request",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/payments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{demoKey}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"payer\":\"alice\",\"payee\":\"bob\",\"amount\":100,\"currency\":\"INR\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "pm.test(\"Same payment\", () => pm.expect(pm.response.json().id).to.equal(pm.collectionVariables.get(\"paymentId\")));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Reuse key with changed amount",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/payments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{demoKey}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"payer\":\"alice\",\"payee\":\"bob\",\"amount\":101,\"currency\":\"INR\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Check COMPLETED",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/payments/{{paymentId}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Expected COMPLETED\", () => pm.expect(pm.response.json().status).to.equal(\"COMPLETED\"));"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Pay reject",
+      "request": {
+        "method": "POST",
+        "url": "{{baseUrl}}/payments",
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          },
+          {
+            "key": "Idempotency-Key",
+            "value": "{{demoKey}}"
+          }
+        ],
+        "body": {
+          "mode": "raw",
+          "raw": "{\"payer\":\"alice\",\"payee\":\"reject\",\"amount\":100,\"currency\":\"INR\"}"
+        }
+      },
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.collectionVariables.set(\"demoKey\", pm.variables.replaceIn(\"{{$guid}}\"));"
+            ]
+          }
+        },
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+              "pm.collectionVariables.set(\"rejectedId\", pm.response.json().id);"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "Check FAILED",
+      "request": {
+        "method": "GET",
+        "url": "{{baseUrl}}/payments/{{rejectedId}}",
+        "header": []
+      },
+      "event": [
+        {
+          "listen": "test",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+              "pm.test(\"Expected FAILED\", () => pm.expect(pm.response.json().status).to.equal(\"FAILED\"));"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}
